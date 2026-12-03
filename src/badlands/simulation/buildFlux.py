@@ -508,6 +508,7 @@ def sediment_flux(
         lGIDs,
         dtype,
         hillslope.Sc,
+        weights=FVmesh.getDiffusionWeights() if dtype == 0 and hillslope.Sc <= 0.0 else None,
     )
     diff_flux[flow.outsideIDs2] = 0.0
     cdiff = diffcoeff * diff_flux * timestep

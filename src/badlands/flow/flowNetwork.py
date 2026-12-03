@@ -147,7 +147,7 @@ class flowNetwork:
         return
 
     def compute_hillslope_diffusion(
-        self, elev, neighbours, edges, distances, globalIDs, type, Sc
+        self, elev, neighbours, edges, distances, globalIDs, type, Sc, weights=None
     ):
         """
         Perform hillslope evolution based on diffusion processes.
@@ -160,6 +160,7 @@ class flowNetwork:
             globalIDs: numpy integer-type array containing for local nodes their global IDs.
             type: flag to compute the diffusion when multiple rocks are used.
             Sc: critical slope parameter for non-linear diffusion.
+            weights: cached edge-length/distance ratios for linear diffusion.
 
         Returns:
             - diff_flux - numpy array containing erosion/deposition thicknesses induced by hillslope processes.
@@ -172,6 +173,10 @@ class flowNetwork:
                 tSc[0] = Sc
                 diff_flux = sfd.diffusionnl(
                     tSc, elev, self.borders2, neighbours, edges, distances, globalIDs
+                )
+            elif weights is not None:
+                diff_flux = sfd.diffusionWeighted(
+                    elev, self.borders2, neighbours, weights, distances, globalIDs
                 )
             else:
                 diff_flux = sfd.diffusion(

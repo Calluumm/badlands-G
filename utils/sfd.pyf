@@ -78,6 +78,20 @@ interface
     double precision intent(out) :: pyDiff(pyglobalNb)
   end subroutine diffusion
 
+  subroutine diffusionWeighted(elevation, border, neighbours, weights, distances, ids, diffusion, local, global)
+    intent(c) diffusionWeighted
+    intent(c)
+    integer intent(in), depend(ids) :: local=len(ids)
+    integer intent(in), depend(neighbours) :: global=len(neighbours)
+    integer intent(in) :: ids(local)
+    integer intent(in) :: border(global)
+    integer intent(in) :: neighbours(global,20)
+    double precision intent(in) :: elevation(global)
+    double precision intent(in) :: weights(global,20)
+    double precision intent(in) :: distances(global,20)
+    double precision intent(out) :: diffusion(global)
+  end subroutine diffusionWeighted
+
   subroutine diffnlcfl(pySc, pyKd, pyZ, pyBord, pyNgbs, pyDist, pyGIDs, pyCFL, pylocalNb, pyglobalNb)
     intent(c) diffnlcfl                  ! directions is a C function
     intent(c)                            ! all foo arguments are

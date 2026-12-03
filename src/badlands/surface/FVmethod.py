@@ -62,6 +62,7 @@ class FVmethod:
         self.neighbours = None
         self.vor_edges = None
         self.edge_length = None
+        self.diffusionweights = None
         self.fillH = None
         self.maxNgbh = None
         self.outPts = None
@@ -107,6 +108,7 @@ class FVmethod:
             self.edge_length,
             maxNgbhs,
         ) = fvframe.definetin(node_coords, cells_nodes, cells_edges, edges_nodes, cc.T,)
+        self.diffusionweights = None
         if verbose:
             print(
                 " - construct Finite Volume representation ",
@@ -117,6 +119,17 @@ class FVmethod:
         self.maxNgbh = numpy.array(maxNgbhs)
 
         return
+
+    def getDiffusionWeights(self):
+        """Cache geometric ratios until the finite-volume mesh is reconstructed."""
+        if self.diffusionweights is None:
+            weights = numpy.zeros(self.edge_length.shape, dtype=numpy.float64, order="C")
+            numpy.divide(
+                self.vor_edges, self.edge_length, out=weights,
+                where=self.edge_length > 0.0,
+            )
+            self.diffusionweights = weights
+        return self.diffusionweights
 
     def construct_FV(self, lGIDs, verbose=False):
         """

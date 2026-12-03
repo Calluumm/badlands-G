@@ -69,7 +69,7 @@ static int useSfdParallel(const int *ids, int local, int global)
         if (i == local) return 1;
     }
     if (!sfdwarned) {
-        fprintf(stderr, "Badlands SFD: non-identity node IDs use serial kernels to preserve ordering.\n");
+        fprintf(stderr, "sfd error, serial kernels ordering issue.\n");
         sfdwarned = 1;
     }
     return 0;
@@ -348,6 +348,58 @@ void diffusion(double pyZ[], int pyBord[], int pyNgbs[][MAX_NEIGHBOURS], double 
               }
           }
         }
+    }
+}
+
+#ifdef _OPENMP
+#pragma omp declare target
+#endif
+static double weightedDiffusion(int gid, const double *elevation, const int *border,
+                                 int neighbours[][MAX_NEIGHBOURS],
+                                 double weights[][MAX_NEIGHBOURS],
+                                 double distances[][MAX_NEIGHBOURS])
+{
+    double result = 0.;
+    if (border[gid] > 0) {
+        for (int p = 0; p < MAX_NEIGHBOURS; p++) {
+            int neighbour = neighbours[gid][p];
+            if (neighbour < 0) break;
+            if (distances[gid][p] > 0. &&
+                (border[neighbour] > 0 || elevation[neighbour] < elevation[gid])) {
+                result += weights[gid][p] * (elevation[neighbour] - elevation[gid]);
+            }
+        }
+    }
+    return result;
+}
+#ifdef _OPENMP
+#pragma omp end declare target
+#endif
+
+void diffusionWeighted(double elevation[], int border[], int neighbours[][MAX_NEIGHBOURS],
+                       double weights[][MAX_NEIGHBOURS], double distances[][MAX_NEIGHBOURS],
+                       int ids[], double diffusion[], int local, int global)
+{
+#ifdef _OPENMP
+    if (useSfdParallel(ids, local, global)) {
+        if (sfdbackend == 2) {
+            #pragma omp target teams distribute parallel for device(0) \
+                map(to:elevation[0:global],border[0:global],neighbours[0:global], \
+                    weights[0:global],distances[0:global]) map(from:diffusion[0:global])
+            for (int gid = 0; gid < global; gid++)
+                diffusion[gid] = weightedDiffusion(gid, elevation, border, neighbours, weights, distances);
+        } else {
+            #pragma omp parallel for schedule(static)
+            for (int gid = 0; gid < global; gid++)
+                diffusion[gid] = weightedDiffusion(gid, elevation, border, neighbours, weights, distances);
+        }
+        return;
+    }
+#endif
+    for (int i = 0; i < global; i++) diffusion[i] = 0.;
+    for (int k = 0; k < local; k++) {
+        int gid = ids[k];
+        diffusion[gid] += weightedDiffusion(gid, elevation, border, neighbours, weights, distances);
     }
 }
 
