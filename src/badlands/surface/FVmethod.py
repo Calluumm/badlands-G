@@ -120,8 +120,7 @@ class FVmethod:
 
         return
 
-    def getDiffusionWeights(self):
-        """Cache geometric ratios until the finite-volume mesh is reconstructed."""
+    def getDiffusionWeights(self): #Caches the geometric ratios to reconstruct the mesh
         if self.diffusionweights is None:
             weights = numpy.zeros(self.edge_length.shape, dtype=numpy.float64, order="C")
             numpy.divide(
