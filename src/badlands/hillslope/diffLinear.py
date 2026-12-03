@@ -26,7 +26,8 @@ import numpy
 import warnings
 import os
 if 'READTHEDOCS' not in os.environ:
-    from badlands import sfd
+    from badlands.flow.sfdBackend import configureSfd
+    sfd = configureSfd()
 
 class diffLinear:
     """

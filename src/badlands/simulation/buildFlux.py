@@ -66,6 +66,10 @@ def streamflow(
 
     # Update river input
     force.getRivers(tNow)
+    if getattr(force, 'couplingwater', None) is not None:
+        force.rivQw += force.couplingwater
+    if getattr(force, 'couplingsediment', None) is not None:
+        force.rivQs += force.couplingsediment
     riverrain = rain + force.rivQw
 
     # Build an initial depression-less surface at start time if required
@@ -307,7 +311,7 @@ def sediment_flux(
             CFLtime = max(input.minDT, CFLtime)
     else:
         CFLtime = max(input.minDT, CFLtime)
-    CFLtime = min(input.maxDT, CFLtime)
+    CFLtime = min(input.maxDT, CFLtime, tEnd - tNow)
     if verbose:
         print(" -   Get CFL time step ", time.process_time() - walltime)
 
@@ -332,6 +336,19 @@ def sediment_flux(
         FVmesh.neighbours,
         verbose=False,
     )
+
+    if (getattr(flow, 'couplingvolumes', None) is not None
+            or getattr(flow, 'couplingoutflow', None) is not None):
+        if flow.sedload is None or flow.sedload.shape != elevation.shape:
+            raise RuntimeError('no sed flux.')
+        if not np.all(np.isfinite(flow.sedload)) or np.any(flow.sedload < 0):
+            raise RuntimeError('invalid sed flux')
+        if getattr(flow, 'couplingvolumes', None) is not None:
+            if flow.sedload.shape != flow.couplingvolumes.shape:
+                raise RuntimeError('coupling mesh changed')
+            flow.couplingvolumes += flow.sedload * timestep * 3.154e7
+        if getattr(flow, 'couplingoutflow', None) is not None:
+            flow.couplingoutflow += np.sum(flow.sedload[flow.outsideIDs]) * timestep * 3.154e7
 
     if timestep < CFLtime:
         if input.minDT > tEnd - tNow:

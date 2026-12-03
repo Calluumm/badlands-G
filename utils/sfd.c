@@ -10,8 +10,126 @@
 // This module computes the Single Flow Direction for any given surface.
 
 #include <stdio.h>
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 
 #define MAX_NEIGHBOURS 20
+
+static int sfdbackend = 0;
+#ifdef _OPENMP
+static int sfdwarned = 0;
+#endif
+
+void setSfdBackend(int *backend, int *status)
+{
+    *status = 0;
+    if (*backend == 0) {
+        sfdbackend = 0;
+        return;
+    }
+#ifdef _OPENMP
+    if (*backend == 1) {
+        sfdbackend = 1;
+        return;
+    }
+    if (*backend == 2) {
+        int initial = 1;
+        if (omp_get_num_devices() < 1) {
+            *status = 2;
+            return;
+        }
+        #pragma omp target map(tofrom:initial) device(0)
+        initial = omp_is_initial_device();
+        if (initial) {
+            *status = 2;
+            return;
+        }
+        sfdbackend = 2;
+        return;
+    }
+#else
+    if (*backend == 1 || *backend == 2) {
+        *status = 1;
+        return;
+    }
+#endif
+    *status = 3;
+}
+
+#ifdef _OPENMP
+static int useSfdParallel(const int *ids, int local, int global)
+{
+    if (sfdbackend == 0) return 0;
+    if (local == global) {
+        int i;
+        for (i = 0; i < local; i++) {
+            if (ids[i] != i) break;
+        }
+        if (i == local) return 1;
+    }
+    if (!sfdwarned) {
+        fprintf(stderr, "Badlands SFD: non-identity node IDs use serial kernels to preserve ordering.\n");
+        sfdwarned = 1;
+    }
+    return 0;
+}
+
+#pragma omp declare target
+static void selectDirection(int gid, const double *filled, const double *elevation,
+                            int neighbours[][MAX_NEIGHBOURS], int *base,
+                            int *receiver, double *maxheight, double *maxdepth)
+{
+    int lowest = gid;
+    double height = 1.e6;
+    double depth = 0.;
+    for (int p = 0; p < MAX_NEIGHBOURS; p++) {
+        int neighbour = neighbours[gid][p];
+        if (neighbour < 0) break;
+        if (filled[neighbour] < filled[lowest]) lowest = neighbour;
+        double difference = elevation[neighbour] - elevation[gid];
+        if (difference >= 0. && difference < height) height = difference;
+        if (difference > depth) depth = difference;
+    }
+    receiver[gid] = lowest;
+    base[gid] = gid == lowest ? gid : -1;
+    maxheight[gid] = height > 9.99e5 ? 0. : height;
+    maxdepth[gid] = depth;
+}
+
+static void selectBase(int gid, const double *elevation,
+                       int neighbours[][MAX_NEIGHBOURS], int *base, int *receiver)
+{
+    int lowest = gid;
+    for (int p = 0; p < MAX_NEIGHBOURS; p++) {
+        int neighbour = neighbours[gid][p];
+        if (neighbour < 0) break;
+        if (elevation[neighbour] < elevation[lowest]) lowest = neighbour;
+    }
+    receiver[gid] = lowest;
+    base[gid] = gid == lowest ? gid : -1;
+}
+
+static void diffuseNode(int gid, const double *elevation, const int *border,
+                        int neighbours[][MAX_NEIGHBOURS],
+                        double edges[][MAX_NEIGHBOURS],
+                        double distances[][MAX_NEIGHBOURS], double *diffusion)
+{
+    double result = 0.;
+    if (border[gid] > 0) {
+        for (int p = 0; p < MAX_NEIGHBOURS; p++) {
+            int neighbour = neighbours[gid][p];
+            if (neighbour < 0) break;
+            if (distances[gid][p] > 0. &&
+                (border[neighbour] > 0 || elevation[neighbour] < elevation[gid])) {
+                result += edges[gid][p] * (elevation[neighbour] - elevation[gid]) / distances[gid][p];
+            }
+        }
+    }
+    diffusion[gid] = result;
+}
+#pragma omp end declare target
+#endif
 
 void dirview(double pyElev[], double pyZ[], int pyNgbs[][MAX_NEIGHBOURS], double pyEdge[][MAX_NEIGHBOURS],
     double pyDist[][MAX_NEIGHBOURS], int pyGIDs[], double sealimit, int pyBase[],
@@ -57,6 +175,22 @@ void directions(double pyElev[], double pyZ[], int pyNgbs[][MAX_NEIGHBOURS], dou
     int pyRcv[], double pyMaxh[], double pyMaxDep[],
     int pylocalNb, int pyglobalNb)
 {
+#ifdef _OPENMP
+    if (useSfdParallel(pyGIDs, pylocalNb, pyglobalNb)) {
+        if (sfdbackend == 2) {
+            #pragma omp target teams distribute parallel for device(0) \
+                map(to:pyElev[0:pyglobalNb],pyZ[0:pyglobalNb],pyNgbs[0:pyglobalNb]) \
+                map(from:pyBase[0:pyglobalNb],pyRcv[0:pyglobalNb],pyMaxh[0:pyglobalNb],pyMaxDep[0:pyglobalNb])
+            for (int gid = 0; gid < pyglobalNb; gid++)
+                selectDirection(gid, pyElev, pyZ, pyNgbs, pyBase, pyRcv, pyMaxh, pyMaxDep);
+        } else {
+            #pragma omp parallel for schedule(static)
+            for (int gid = 0; gid < pyglobalNb; gid++)
+                selectDirection(gid, pyElev, pyZ, pyNgbs, pyBase, pyRcv, pyMaxh, pyMaxDep);
+        }
+        return;
+    }
+#endif
     int i;
 
     for (i = 0; i < pyglobalNb; i++) {
@@ -114,6 +248,22 @@ void directions_base(double pyZ[], int pyNgbs[][MAX_NEIGHBOURS], double pyEdge[]
     double pyDist[][MAX_NEIGHBOURS], int pyGIDs[], int pyBase[],
     int pyRcv[], int pyglobalNb)
 {
+#ifdef _OPENMP
+    if (useSfdParallel(pyGIDs, pyglobalNb, pyglobalNb)) {
+        if (sfdbackend == 2) {
+            #pragma omp target teams distribute parallel for device(0) \
+                map(to:pyZ[0:pyglobalNb],pyNgbs[0:pyglobalNb]) \
+                map(from:pyBase[0:pyglobalNb],pyRcv[0:pyglobalNb])
+            for (int gid = 0; gid < pyglobalNb; gid++)
+                selectBase(gid, pyZ, pyNgbs, pyBase, pyRcv);
+        } else {
+            #pragma omp parallel for schedule(static)
+            for (int gid = 0; gid < pyglobalNb; gid++)
+                selectBase(gid, pyZ, pyNgbs, pyBase, pyRcv);
+        }
+        return;
+    }
+#endif
     int i;
 
     for (i = 0; i < pyglobalNb; i++) {
@@ -155,6 +305,23 @@ void directions_base(double pyZ[], int pyNgbs[][MAX_NEIGHBOURS], double pyEdge[]
 void diffusion(double pyZ[], int pyBord[], int pyNgbs[][MAX_NEIGHBOURS], double pyEdge[][MAX_NEIGHBOURS],
     double pyDist[][MAX_NEIGHBOURS], int pyGIDs[], double pyDiff[], int pylocalNb, int pyglobalNb)
 {
+#ifdef _OPENMP
+    if (useSfdParallel(pyGIDs, pylocalNb, pyglobalNb)) {
+        if (sfdbackend == 2) {
+            #pragma omp target teams distribute parallel for device(0) \
+                map(to:pyZ[0:pyglobalNb],pyBord[0:pyglobalNb],pyNgbs[0:pyglobalNb], \
+                    pyEdge[0:pyglobalNb],pyDist[0:pyglobalNb]) \
+                map(from:pyDiff[0:pyglobalNb])
+            for (int gid = 0; gid < pyglobalNb; gid++)
+                diffuseNode(gid, pyZ, pyBord, pyNgbs, pyEdge, pyDist, pyDiff);
+        } else {
+            #pragma omp parallel for schedule(static)
+            for (int gid = 0; gid < pyglobalNb; gid++)
+                diffuseNode(gid, pyZ, pyBord, pyNgbs, pyEdge, pyDist, pyDiff);
+        }
+        return;
+    }
+#endif
     int i;
 
     for (i = 0; i < pyglobalNb; i++) {

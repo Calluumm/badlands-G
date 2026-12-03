@@ -29,7 +29,8 @@ import xml.etree.ElementTree as ETO
 import os
 
 if "READTHEDOCS" not in os.environ:
-    from badlands import sfd
+    from badlands.flow.sfdBackend import configureSfd
+    sfd = configureSfd()
     from badlands import pdalgo
     from badlands import flowalgo
     from scipy.spatial import cKDTree

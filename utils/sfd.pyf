@@ -1,5 +1,11 @@
 python module sfd
 interface
+  subroutine setSfdBackend(backend, status)
+    intent(c) setSfdBackend
+    integer intent(in) :: backend
+    integer intent(out) :: status
+  end subroutine setSfdBackend
+
   subroutine dirview(pyElev, pyZ, pyNgbs, pyEdge, pyDist, pyGIDs, sealimit, pyBase, pyRcv, pylocalNb, pyglobalNb)
     intent(c) dirview                    ! directions is a C function
     intent(c)                            ! all foo arguments are

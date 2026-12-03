@@ -759,7 +759,7 @@ class Model(object):
                 ]
             )
 
-            if tStop < tEnd:
+            if tStop <= tEnd:
                 (
                     self.tNow,
                     self.elevation,
@@ -830,18 +830,21 @@ class Model(object):
         # Update next stratal layer time
         if self.tNow >= self.force.next_layer:
             self.force.next_layer += laytime
-            if self.input.laststrat==True: 
-                self.strat_write=1 # set parameter to call hdf5 stratal writer
-            sub = self.strata.buildStrata(
-                self.elevation,
-                self.cumdiff,
-                self.force.sealevel,
-                self.recGrid.boundsPt,
-                self.strat_write,
-                self.outputStep + 1,
-            )
-            self.elevation += sub
-            self.cumdiff += sub
+            if self.straTIN is not None:
+                self.straTIN.step += 1
+            if self.strata is not None:
+                if self.input.laststrat==True:
+                    self.strat_write=1 # param to call hdf5 stratal writer
+                sub = self.strata.buildStrata(
+                    self.elevation,
+                    self.cumdiff,
+                    self.force.sealevel,
+                    self.recGrid.boundsPt,
+                    self.strat_write,
+                    self.outputStep + 1,
+                )
+                self.elevation += sub
+                self.cumdiff += sub
 
         # if Underworld coupling is active, force a strata write at the end
         if self.input.udw==1:
@@ -861,10 +864,10 @@ class Model(object):
             
         # Create checkpoint files and write HDF5 output
         if (
-            #self.tNow == tEnd
-            self.input.udw == 0
-            or self.tNow == tEnd
-            or self.tNow == self.force.next_display
+            (not getattr(self, 'couplingactive', False)
+             and (self.input.udw == 0 or self.tNow == tEnd))
+            or self.tNow >= self.force.next_display
+            or (getattr(self, 'couplingactive', False) and self.tNow >= self.input.tEnd)
         ):
             checkPoints.write_checkpoints(
                 self.input,
@@ -904,7 +907,8 @@ class Model(object):
                     % (time.process_time() - meshtime)
                 )
 
-            self.force.next_display += tDisplay
+            if self.tNow >= self.force.next_display:
+                self.force.next_display += tDisplay
             self.outputStep += 1
             if self.straTIN is not None:
                 self.straTIN.write_hdf5_stratigraphy(self.lGIDs, self.outputStep - 1)

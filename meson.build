@@ -44,6 +44,7 @@ incdir_f2py = run_command(py,
 ).stdout().strip()
 
 inc_np = include_directories(incdir_numpy, incdir_f2py)
+openmp = dependency('openmp', language: 'c', required: false)
 
 # Dictionary of sources for each extension.
 # Here we index each extension by name.
@@ -87,6 +88,10 @@ foreach mod : badlands_extensions.keys()
     sources = mdict.get('ext')
     target  = mdict.get('fsig')
     largs   = mdict.get('extra_files')
+    deps = [py_dep]
+    if mod == 'sfd' and openmp.found()
+        deps += [openmp]
+    endif
 
     #message('Building extension module: ' + mod)
     #message(sources)
@@ -105,7 +110,7 @@ foreach mod : badlands_extensions.keys()
       incdir_f2py / 'fortranobject.c',
       link_args: largs, ### DOUBLE CHECK THIS
       include_directories: inc_np,
-      dependencies : py_dep,
+      dependencies : deps,
       subdir: proj_name,
       install : true
     )
