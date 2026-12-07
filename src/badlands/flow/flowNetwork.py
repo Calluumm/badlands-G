@@ -36,6 +36,10 @@ if "READTHEDOCS" not in os.environ:
     from scipy.spatial import cKDTree
     from scipy.interpolate import RegularGridInterpolator
     from scipy.ndimage.filters import gaussian_filter
+    try:
+        from pitdeposition import depositLandPits
+    except ImportError:
+        depositLandPits = None
 
 
 class flowNetwork:
@@ -942,23 +946,28 @@ class flowNetwork:
                 # Compute land pit deposition
                 if nland > 0:
                     landIDs = landid[:nland]
-                    for p in range(len(landIDs)):
-                        tmp = numpy.where(self.pitID == landIDs[p])[0]
-                        if len(tmp) == 1:
-                            tmpdep[tmp, :] = (fillH[tmp] - elev[tmp]) * perc[
-                                landIDs[p], :
-                            ]
-                        else:
-                            tmpdep[tmp, :] = (fillH[tmp] - elev[tmp]).reshape(
-                                len(tmp), 1
-                            ) * perc[landIDs[p], :]
-                        tmpd = numpy.sum(
-                            tmpdep[tmp, :] * Acell[tmp].reshape(len(Acell[tmp]), 1)
+                    if depositLandPits is not None:
+                        deposition += depositLandPits(
+                            self.pitID, landIDs, fillH, elev, Acell, perc, depo
                         )
-                        dfrac = numpy.sum(depo[landIDs[p], :]) / tmpd
-                        tmpdep[tmp, :] *= dfrac
-                        deposition[tmp, :] += tmpdep[tmp, :]
-                        # depo[tmp,:] -= tmpdep[tmp,:]*Acell[tmp].reshape(len(Acell[tmp]),1)
+                    else:
+                        for p in range(len(landIDs)):
+                            tmp = numpy.where(self.pitID == landIDs[p])[0]
+                            if len(tmp) == 1:
+                                tmpdep[tmp, :] = (fillH[tmp] - elev[tmp]) * perc[
+                                    landIDs[p], :
+                                ]
+                            else:
+                                tmpdep[tmp, :] = (fillH[tmp] - elev[tmp]).reshape(
+                                    len(tmp), 1
+                                ) * perc[landIDs[p], :]
+                            tmpd = numpy.sum(
+                                tmpdep[tmp, :] * Acell[tmp].reshape(len(Acell[tmp]), 1)
+                            )
+                            dfrac = numpy.sum(depo[landIDs[p], :]) / tmpd
+                            tmpdep[tmp, :] *= dfrac
+                            deposition[tmp, :] += tmpdep[tmp, :]
+                            # depo[tmp,:] -= tmpdep[tmp,:]*Acell[tmp].reshape(len(Acell[tmp]),1)
                     depo[landIDs, :] = 0.0
                     if verbose:
                         print(
