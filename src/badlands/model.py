@@ -337,6 +337,10 @@ class Model(object):
 
         last_time = time.process_time()
         last_output = time.process_time()
+        progress_start = self.tNow
+        progress_wall = time.monotonic()
+        progress_interval = float(getattr(self, "progressIntervalYears", 0.0))
+        next_progress = min(tEnd, progress_start + progress_interval) if progress_interval > 0 else np.inf
 
         # Perform main simulation loop
         while self.tNow < tEnd:
@@ -792,6 +796,13 @@ class Model(object):
                 )
             else:
                 self.tNow = tEnd
+
+            if self.tNow >= next_progress:
+                elapsed = time.monotonic() - progress_wall
+                print(f"Badlands {progress_start:g} to {self.tNow:g} years ({elapsed:.2f}s wall)", flush=True)
+                progress_start = self.tNow
+                progress_wall = time.monotonic()
+                next_progress = min(tEnd, progress_start + progress_interval)
 
         tloop = time.process_time() - last_time
         print("tNow = %s (%0.02f seconds)" % (self.tNow, tloop))
